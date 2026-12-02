@@ -18,16 +18,19 @@ Figures (English, no titles, all in <project>/paper_plots/):
                          bandpowers against the region spectra and the expected mixed
                          spectrum; residuals relative to D_l^mix with the 1-sky band
   fig2_validation_bias   null test, N = S = fiducial: shared (blue) and independent (red)
-                         phases, deficit prediction (white diamonds), in sigma/sqrt(N)
+                         phases, deficit prediction (white diamonds), in sigma = sigma_1sky/sqrt(N)
   fig3_validation_q1     Q1 (chi^2 against the injected = fiducial cosmology) of both
-                         ensembles, with chi^2_{n_b} and the exact null distribution for
-                         a covariance estimated from N_cov sims (Hotelling T^2 + Hartlap)
+                         ensembles, with chi^2_{n_b}
   fig4_first_order       injected x fitted grid: measured shift vs first-order expectation
-                         (auto = red, cross = blue; order H0, omega_c, omega_b, n_s, A_s e^-2tau)
+                         (same parameter = red triangles, cross = blue squares; order H0,
+                         omega_c, omega_b, n_s, A_s e^-2tau; axes +-2.5, see --fig4_lim)
   fig5_second_order      the same after removing the first order, with c x^2 + d x^3
-  fig6_H0_lntheta        (a) Delta H0 vs Var_w(ln theta_*), sources H0 and omega_c
-                         (b) its geometric and theta_* parts
-  fig7_detectability     (a) Q1 power, (b) Q2 power (prediction with delta_nu), all runs
+                         (x +-5, y +-2, see --fig5_xlim/--fig5_ylim)
+  fig6_H0_lntheta        (a) Delta H0 vs Var_w(ln theta_*), sources H0 (violet), omega_c (yellow)
+                         (b) one bar per run: geometric (solid) + acoustic scale (hatched)
+  fig7_detectability     (a) Q1 power, (b) Q2 power: simulations and corrected predictions
+                         (noncentral chi^2 at the same empirical null threshold as the sims;
+                         Q2 with delta_nu)
   fig8_fisher            (a) simulated vs predicted Delta H0, (b) second-order shift vs
                          Var_w: Fisher step, simulations, zero-noise fit
   fig9_Alens             Delta H0 with A_L fixed and free (Fisher), vs Var_w
@@ -51,6 +54,9 @@ Options:
   --fig1_offset i    simulation index of the realization in fig1 (default 0)
   --fig1_recompute   ignore the fig1 cache
   --panel_labels     add (a), (b) to the two-row figures
+  --region_labels    fig1: write N/S on the map
+  --fig4_lim, --fig5_xlim, --fig5_ylim   axis limits of the grids (points outside are
+                     reported in the summary; they still enter the fits)
   --usetex           LaTeX text rendering (needs a TeX installation)
 """
 from __future__ import annotations
@@ -95,7 +101,8 @@ PMRK = {"H0": "o", "omch2": "s", "ombh2": "^", "ns": "D", "As_tau": "v"}
 BLUE, RED = "#1d6fb8", "#c1121f"            # shared / cross (blue), independent / auto (red)
 H0_COL, OMC_COL = "#257de0", "#f47230"      # fig 6a
 GEO_COL, TH_COL = "#7b4fa6", "#c9a227"      # fig 6b: violet, muted yellow
-INK, GREY, GRID = "#222222", "#6b6b6b", "#e6e6e6"
+INK, GREY, GRID, LIGHT = "#222222", "#6b6b6b", "#e6e6e6", "#b5b5b5"
+AUTO_MK, CROSS_MK = "^", "s"                # figs 4, 5: same parameter / cross response
 REGION_COLORS = [BLUE, RED, "#00b894", "#f2a600", "#7b4fa6", "#ee7fac"]
 ALPHA = 0.05
 
@@ -367,6 +374,7 @@ def _record(d, spec, inj, fid, south):
     s_b = np.asarray(d["mean_asym"], float) / np.asarray(d["Dl_fid"], float) - 1.0
     dnu = nu / nb * 2.0 * float(s_b.sum())
     q95 = float(np.percentile(np.asarray(d["chi2_gof_null"], float), 95))
+    q1_emp = float(np.percentile(np.asarray(d["chi2_null"], float), 95))
     p2_semi = float(stats.ncx2.sf(q95 * nu / (nu + dnu), nu, lam2))
     sig_pair = np.asarray(d["sigma_pair"], float) if "sigma_pair" in d.files else \
         np.full(5, np.nan)
@@ -377,7 +385,7 @@ def _record(d, spec, inj, fid, south):
                 err_pair=sig_pair / np.sqrt(N), dp=dp, var_w=var_w,
                 geo=(-gb * dp[1] - gc * dp[2]) / gH, th=dlnth / gH,
                 p1=float(d["power_q1"]), p1_pred=float(d["power_q1_pred"]),
-                p2=float(d["power_gof"]), p2_semi=p2_semi)
+                p2=float(d["power_gof"]), p2_semi=p2_semi, q1_emp=q1_emp, q2_emp=q95)
 
 
 def _short(names, k=6):
@@ -599,7 +607,7 @@ def fig1(st, a, out, report):
             ax_m.plot(x, y, ":", color="k", lw=0.45, alpha=0.7)
     t = np.linspace(0, 2 * np.pi, 400)
     ax_m.plot(2 * np.cos(t), np.sin(t), color="k", lw=0.9)
-    if not a.no_region_labels:
+    if a.region_labels:
         for (x, y), lab in zip(D["lab_xy"], D["labels"]):
             y = float(np.clip(y, -0.86, 0.86))             # pole centroids: keep inside
             ax_m.text(x, y, str(lab), ha="center", va="center", fontsize=7.5,
@@ -616,9 +624,9 @@ def fig1(st, a, out, report):
                       0.76 * cax_pos.width, cax_pos.height])
 
     ell, Dm, sig = D["ells"], D["D_mix"], D["sigma"]
-    for k, (Dk, lab) in enumerate(zip(D["D_reg"], D["legend"])):
+    for k, Dk in enumerate(D["D_reg"]):
         c = REGION_COLORS[k % len(REGION_COLORS)]
-        ax_s.plot(ell, Dk, "-", color=c, lw=1.0, label=str(lab), zorder=2)
+        ax_s.plot(ell, Dk, "-", color=c, lw=1.0, label=f"{k + 1}", zorder=2)
         ax_r.plot(ell, 100 * (Dk / Dm - 1), "-", color=c, lw=1.0)
     ax_s.plot(ell, Dm, "--", color=INK, lw=0.9, label=r"expected mixed sky, $D_\ell^{\rm mix}$",
               zorder=3)
@@ -661,18 +669,20 @@ def fig2(st, a, out, report):
     ax.set_xticks(xs); ax.set_xticklabels([LAB[n] for n in ORDER])
     ax.tick_params(axis="x", which="both", top=False)
     ax.set_xlim(-0.55, len(ORDER) - 0.45)
-    ax.set_ylabel(r"$(\langle\hat p\rangle-p_{\rm fid})\,/\,(\sigma_{1\,\rm sky}/\sqrt{N})$")
+    # sigma = sigma_1sky / sqrt(N): the error of the ensemble mean (define it in the caption)
+    ax.set_ylabel(r"$(\langle\hat p\rangle-p_{\rm fid})\,/\,\sigma$")
     lo = min(-3.0, min(d["z_mean_independent"]) - 1.6)
     ax.set_ylim(lo, 3.0)
     h = [Line2D([], [], marker="o", color=BLUE, ls="", ms=4, label="shared phases"),
          Line2D([], [], marker="s", color=RED, ls="", ms=4, label="independent phases"),
          Line2D([], [], marker="D", mfc="white", mec=INK, ls="", ms=4,
-                label=rf"deficit prediction, $\varepsilon={_sci(eps)}$"),
-         Patch(color=GRID, label=r"$\pm2\,\sigma_{1\,\rm sky}/\sqrt{N}$")]
+                label="deficit prediction"),
+         Patch(color=GRID, label=r"$\pm2\sigma$")]
     ax.legend(handles=h, loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2,
               fontsize=6.4, columnspacing=1.0, handletextpad=0.4)
-    print(f"[fig2] N={N}, eps={eps:.3e}; max|z| shared={np.abs(d['z_mean_shared']).max():.2f}, "
-          f"max|z_resid| independent={np.abs(d['z_resid_independent']).max():.2f}")
+    print(f"[fig2] N={N}, eps={eps:.3e}, sigma = sigma_1sky/sqrt(N); max|z| shared="
+          f"{np.abs(d['z_mean_shared']).max():.2f}, max|z_resid| independent="
+          f"{np.abs(d['z_resid_independent']).max():.2f}")
     return save(fig, out, "fig2_validation_bias", a.formats)
 
 
@@ -698,8 +708,7 @@ def fig3(st, a, out, report):
     nb = len(d["ells"])
     n_cov = int(d["nsims"])
     if not bool(d["indep_cov"]):
-        print("[fig3] WARNING: in-sample covariance (indep_cov = false): the null is "
-              "deflated and the Hotelling curve does not apply")
+        print("[fig3] WARNING: in-sample covariance (indep_cov = false): the null is deflated")
     c_sh, c_in = np.asarray(d["chi2_fid_shared"]), np.asarray(d["chi2_fid_independent"])
     allc = np.concatenate([c_sh, c_in])
     bins = np.linspace(np.percentile(allc, 0.2), np.percentile(allc, 99.8), 32)
@@ -710,25 +719,21 @@ def fig3(st, a, out, report):
             label=rf"independent, $\langle\chi^2\rangle={c_in.mean():.1f}$")
     x = np.linspace(bins[0], bins[-1], 400)
     ax.plot(x, stats.chi2.pdf(x, nb), color=INK, lw=1.0, label=rf"$\chi^2_{{{nb}}}$")
-    pdf, s, n = hotelling_hartlap_pdf(x, nb, n_cov)
-    ax.plot(x, pdf, color=INK, lw=1.0, ls="--",
-            label=rf"exact, $\hat C$ from $N={n_cov}$ sims")
-    ax.set_xlabel(r"$\chi^2$ with respect to the injected cosmology")
-    ax.set_ylabel("probability density")
+    ax.set_xlabel(r"$\chi^2$")
     ax.set_xlim(bins[0], bins[-1])
     ax.set_ylim(0, 1.42 * max(stats.chi2.pdf(nb - 2, nb),
                               np.histogram(allc, bins=bins, density=True)[0].max()))
-    ax.legend(loc="upper right", fontsize=6.4, ncol=2, columnspacing=0.8)
-    # numbers for the text of the paper
+    ax.legend(loc="upper right", fontsize=6.4)
+    # numbers for the text of the paper (not drawn)
+    _, s, n = hotelling_hartlap_pdf(x, nb, n_cov)
     Cinv = (n_cov - nb - 2) / (n_cov - 1) * np.linalg.inv(np.asarray(d["cov"]))
     Dd = float(d["eps"]) * np.asarray(d["Dl_fid"])
-    lam_eps = float(Dd @ Cinv @ Dd)
     q_chi, q_hot = stats.chi2.ppf(0.95, nb), s * stats.f.ppf(0.95, nb, n - nb + 1)
-    print(f"[fig3] 95% quantile: chi2_{nb} {q_chi:.2f}, exact (Hotelling+Hartlap) {q_hot:.2f}, "
-          f"empirical shared {np.percentile(c_sh, 95):.2f} (MC error ~ "
-          f"{np.sqrt(0.95 * 0.05 / c_sh.size) / stats.chi2.pdf(q_chi, nb):.1f}); "
+    print(f"[fig3] 95% quantile: chi2_{nb} {q_chi:.2f}, exact with estimated covariance "
+          f"(Hotelling+Hartlap) {q_hot:.2f}, empirical shared {np.percentile(c_sh, 95):.2f} "
+          f"(MC error ~ {np.sqrt(0.95 * 0.05 / c_sh.size) / stats.chi2.pdf(q_chi, nb):.1f}); "
           f"KS(shared vs chi2) p={stats.kstest(c_sh, 'chi2', args=(nb,)).pvalue:.3f}; "
-          f"lambda from the deficit (independent) = {lam_eps:.3f}")
+          f"lambda from the deficit (independent) = {float(Dd @ Cinv @ Dd):.3f}")
     return save(fig, out, "fig3_validation_q1", a.formats)
 
 
@@ -743,106 +748,113 @@ def _grid(st, a, report, fig_name):
     return list(usable.values()), msg, cmds
 
 
-def fig4(st, a, out, report):
-    R, msg, cmds = _grid(st, a, report, "fig4")
+def _grid_figure(R, xval, yval, xlim, ylim, xlabel, ylabel, legend_extra, fit_curve):
+    """
+    Injected (rows) x fitted (columns) grid with common limits; ticks numbered only on
+    the last row and the first column. Returns (fig, c table, points outside the limits).
+    """
     n = len(ORDER)
-    fig, axes = plt.subplots(n, n, figsize=(FULL_W, 0.9 * FULL_W), sharex="row", sharey="row",
+    fig, axes = plt.subplots(n, n, figsize=(FULL_W, 0.9 * FULL_W), sharex=True, sharey=True,
                              layout="constrained")
+    table = np.full((n, n), np.nan)
+    clipped = []
     for i, ni in enumerate(ORDER):
         g = sorted([r for r in R if r["pname"] == ni], key=lambda r: r["delta"])
         ii = IDX[ni]
         for j, nj in enumerate(ORDER):
             ax = axes[i, j]
             jj = IDX[nj]
-            ax.axhline(0, color=GRID, lw=0.7, zorder=0)
-            ax.axvline(0, color=GRID, lw=0.7, zorder=0)
+            ax.axhline(0, color=LIGHT, lw=0.6, ls=":", zorder=0)
+            ax.axvline(0, color=LIGHT, lw=0.6, ls=":", zorder=0)
             if not g:
                 ax.text(0.5, 0.5, "not run", ha="center", va="center", transform=ax.transAxes,
                         color=GREY, fontsize=7)
                 continue
-            sref = g[0]["sref"]
-            x = np.array([(r["pred1"][ii] - r["base"][ii]) / sref[ii] for r in g])
-            y = np.array([(r["fit"][jj] - r["base"][jj]) / sref[jj] for r in g])
+            x = np.array([xval(r, ii) for r in g])
+            y = np.array([yval(r, ii, jj) for r in g])
             auto = (i == j)
-            lim = 1.1 * max(np.abs(x).max(), 1e-3)
-            xx = np.array([-lim, lim])
-            ax.plot(xx, xx if auto else 0 * xx, "-", color=GREY, lw=0.8, zorder=1)
-            ax.plot(x, y, "o", color=RED if auto else BLUE, ms=3.6, mec="white", mew=0.4,
-                    zorder=3)
-            ax.set_xlim(-lim, lim)
-            ax.tick_params(labelsize=6.5)
+            table[i, j] = fit_curve(ax, x, y, auto)
+            ax.plot(x, y, AUTO_MK if auto else CROSS_MK, color=RED if auto else BLUE, ms=3.6,
+                    mec="white", mew=0.4, zorder=3, clip_on=True)
+            out_ = (np.abs(x) > xlim) | (np.abs(y) > ylim)
+            clipped += [f"{r['name']}->{nj}" for r, o in zip(g, out_) if o]
+    axes[0, 0].set_xlim(-xlim, xlim)
+    axes[0, 0].set_ylim(-ylim, ylim)
+    for ax in axes.flat:
+        ax.tick_params(labelsize=6.5)
     for j, nj in enumerate(ORDER):
         axes[0, j].set_title(f"fitted {LAB[nj]}", fontsize=8)
     for i, ni in enumerate(ORDER):
-        ax = axes[i, -1].twinx()                     # row name on the right, quantity on the left
+        ax = axes[i, -1].twinx()                     # row name on the right
         ax.set_yticks([]); ax.set_ylabel(f"injected {LAB[ni]}", fontsize=8, rotation=270,
                                          labelpad=10)
-    fig.supxlabel(r"first-order expectation $(\bar p_i-p_{{\rm fid},i})/\sigma_i$"
-                  r"  ($i$ = injected)", fontsize=8.5)
-    axes[n // 2, 0].set_ylabel(r"measured shift $(\hat p_j-\hat p_j^{\,\rm null})/\sigma_j$"
-                               r"  ($j$ = fitted)", fontsize=8.5)
-    h = [Line2D([], [], marker="o", ls="", color=RED, ms=4, label="same parameter"),
-         Line2D([], [], marker="o", ls="", color=BLUE, ms=4, label="cross response"),
-         Line2D([], [], ls="-", color=GREY, label="first order")]
-    fig.legend(handles=h, loc="outside upper center", ncol=3, fontsize=7.5)
-    if msg:
-        report.add("fig4_first_order", "partial", msg, cmds)
+    fig.supxlabel(xlabel, fontsize=8.5)
+    axes[n // 2, 0].set_ylabel(ylabel, fontsize=8.5)
+    h = [Line2D([], [], marker=AUTO_MK, ls="", color=RED, ms=4, label="same parameter"),
+         Line2D([], [], marker=CROSS_MK, ls="", color=BLUE, ms=4, label="cross response")]
+    fig.legend(handles=h + legend_extra, loc="outside upper center", ncol=3, fontsize=7.5)
+    return fig, table, clipped
+
+
+def fig4(st, a, out, report):
+    R, msg, cmds = _grid(st, a, report, "fig4")
+
+    def first_order_line(ax, x, y, auto):
+        lim = 1.2 * a.fig4_lim
+        xx = np.array([-lim, lim])
+        ax.plot(xx, xx if auto else 0 * xx, "-", color=GREY, lw=0.8, zorder=1)
+        return np.nan
+
+    fig, _, clipped = _grid_figure(
+        R, xval=lambda r, i: (r["pred1"][i] - r["base"][i]) / r["sref"][i],
+        yval=lambda r, i, j: (r["fit"][j] - r["base"][j]) / r["sref"][j],
+        xlim=a.fig4_lim, ylim=a.fig4_lim, xlabel="first-order expectation",
+        ylabel="measured shift",
+        legend_extra=[Line2D([], [], ls="-", color=GREY, label="first order")],
+        fit_curve=first_order_line)
+    _report_clipped(report, "fig4_first_order", clipped, a.fig4_lim, a.fig4_lim, msg, cmds)
     return save(fig, out, "fig4_first_order", a.formats)
 
 
 def fig5(st, a, out, report):
     R, msg, cmds = _grid(st, a, report, "fig5")
-    n = len(ORDER)
-    fig, axes = plt.subplots(n, n, figsize=(FULL_W, 0.9 * FULL_W), sharex="row", sharey=True,
-                             layout="constrained")
-    table = np.full((n, n), np.nan)
-    for i, ni in enumerate(ORDER):
-        g = sorted([r for r in R if r["pname"] == ni], key=lambda r: r["delta"])
-        ii = IDX[ni]
-        for j, nj in enumerate(ORDER):
-            ax = axes[i, j]
-            jj = IDX[nj]
-            ax.axhline(0, color=GREY, lw=0.6, zorder=1)
-            ax.axvline(0, color=GRID, lw=0.7, zorder=0)
-            if not g:
-                ax.text(0.5, 0.5, "not run", ha="center", va="center", transform=ax.transAxes,
-                        color=GREY, fontsize=7)
-                continue
-            sref = g[0]["sref"]
-            x = np.array([r["delta"] / sref[ii] for r in g])
-            y = np.array([(r["fit"][jj] - r["pred1"][jj]) / sref[jj] for r in g])
-            c, dd = fit_even_odd(x, y)
-            table[i, j] = c
-            col = RED if i == j else BLUE
-            lim = 1.1 * max(np.abs(x).max(), 1e-3)
-            xx = np.linspace(-lim, lim, 120)
-            if np.isfinite(c):
-                ax.plot(xx, c * xx ** 2 + dd * xx ** 3, "-", color=col, lw=0.9, alpha=0.75,
-                        zorder=2)
-            ax.plot(x, y, "o", color=col, ms=3.6, mec="white", mew=0.4, zorder=3)
-            ax.set_xlim(-lim, lim)
+
+    def cubic(ax, x, y, auto):
+        c, dd = fit_even_odd(x, y)
+        xx = np.linspace(-1.2 * a.fig5_xlim, 1.2 * a.fig5_xlim, 200)
+        if np.isfinite(c):
+            ax.plot(xx, c * xx ** 2 + dd * xx ** 3, "-", color=GREY, lw=0.9, zorder=2)
             ax.text(0.04, 0.06, rf"$c={c:+.3f}$", transform=ax.transAxes, fontsize=6,
                     va="bottom", ha="left", color=INK)
-            ax.tick_params(labelsize=6.5)
-    for j, nj in enumerate(ORDER):
-        axes[0, j].set_title(f"fitted {LAB[nj]}", fontsize=8)
-    for i, ni in enumerate(ORDER):
-        ax = axes[i, -1].twinx()                     # row name on the right, quantity on the left
-        ax.set_yticks([]); ax.set_ylabel(f"injected {LAB[ni]}", fontsize=8, rotation=270,
-                                         labelpad=10)
-    fig.supxlabel(r"injected difference $(p_{S}-p_{N})_i/\sigma_i$", fontsize=8.5)
-    axes[n // 2, 0].set_ylabel(r"beyond first order $(\hat p_j-\hat p_j^{(1)})/\sigma_j$",
-                               fontsize=8.5)
-    h = [Line2D([], [], marker="o", ls="", color=RED, ms=4, label="same parameter"),
-         Line2D([], [], marker="o", ls="", color=BLUE, ms=4, label="cross response"),
-         Line2D([], [], ls="-", color=GREY, label=r"fit $c\,x^2+d\,x^3$")]
-    fig.legend(handles=h, loc="outside upper center", ncol=3, fontsize=7.5)
+        return c
+
+    fig, table, clipped = _grid_figure(
+        R, xval=lambda r, i: r["delta"] / r["sref"][i],
+        yval=lambda r, i, j: (r["fit"][j] - r["pred1"][j]) / r["sref"][j],
+        xlim=a.fig5_xlim, ylim=a.fig5_ylim, xlabel="injected difference",
+        ylabel="second order",
+        legend_extra=[Line2D([], [], ls="-", color=GREY, label=r"fit $c\,x^2+d\,x^3$")],
+        fit_curve=cubic)
     print("[fig5] c (rows injected, columns fitted, order " + ", ".join(ORDER) + "):")
     for i, ni in enumerate(ORDER):
         print(f"   {ni:>7} " + " ".join(f"{v:+.4f}" for v in table[i]))
-    if msg:
-        report.add("fig5_second_order", "partial", msg, cmds)
+    _report_clipped(report, "fig5_second_order", clipped, a.fig5_xlim, a.fig5_ylim, msg, cmds)
     return save(fig, out, "fig5_second_order", a.formats)
+
+
+def _report_clipped(report, name, clipped, xlim, ylim, msg, cmds):
+    """
+    The fixed axis limits can leave points outside: say which (they are in the fits)
+    """
+    partial = bool(msg)
+    if clipped:
+        runs = sorted({c.split("->")[0] for c in clipped})
+        note = (f"{len(clipped)} points outside |x|<={xlim:g}, |y|<={ylim:g} "
+                f"(runs {_short(runs, 8)}; still used in the fits)")
+        print(f"[{name.split('_')[0]}] WARNING: {note}: {', '.join(clipped)}")
+        msg = (msg + "; " if msg else "") + note
+    if msg:
+        report.add(name, "partial" if partial else "ok", msg, cmds)
 
 
 # ----------------------------------------------------------------------------- fig 6
@@ -851,45 +863,77 @@ def fig6(st, a, out, report):
     keep = ("H0", "omch2")
     R, msg, cmds = _run_status(st, "fig6", recs, missing, bad, a.strict, need=set(keep))
     R = list(R.values())
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL_W, 4.3), sharex=True)
+    SRC = {"H0": (GEO_COL, "o"), "omch2": (TH_COL, "s")}      # violet, muted yellow
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL_W, 4.6),
+                                 gridspec_kw=dict(height_ratios=[1, 1.08]))
     X = np.array([r["var_w"] for r in R]) * 1e5
     xx = np.linspace(0, 1.06 * X.max(), 50)
-    for n, col, mk in (("H0", H0_COL, "o"), ("omch2", OMC_COL, "s")):
+    # (a) Delta H0 vs Var_w, one slope per source
+    for n in keep:
         rr = [r for r in R if r["pname"] == n]
         if not rr:
             continue
+        col, mk = SRC[n]
         x = np.array([r["var_w"] for r in rr]) * 1e5
         y = np.array([r["dp"][0] for r in rr])
         e = np.array([r["err_pair"][0] for r in rr])
         k = slope0(x, y)
-        a1.plot(xx, k * xx, "-", color=col, lw=0.9, alpha=0.8, zorder=1)
+        a1.plot(xx, k * xx, "-", color=col, lw=0.9, alpha=0.85, zorder=1)
         a1.errorbar(x, y, yerr=e, fmt=mk, color=col, ms=4, mec="white", mew=0.4, lw=0.8,
                     capsize=0, zorder=3,
                     label=rf"{LAB[n]} injected: $k={k * 1e5 / 1e4:+.2f}\times10^4$")
-        for comp, ccol in (("geo", GEO_COL), ("th", TH_COL)):
-            yc = np.array([r[comp] for r in rr])
-            a2.plot(x, yc, mk, color=ccol, ms=4, mec="white", mew=0.4, zorder=3)
-            a2.plot(xx, slope0(x, yc) * xx, "-" if n == "H0" else "--", color=ccol, lw=0.8,
-                    alpha=0.8, zorder=1)
         print(f"[fig6] {n}: k = {k * 1e5:+.4g}; geometric fraction = "
               f"{np.sum([r['geo'] for r in rr]) / np.sum(y):.2f}; "
               f"max |geo + theta - dH0| = "
               f"{np.max(np.abs([r['geo'] + r['th'] - r['dp'][0] for r in rr])):.3f}")
-    for ax in (a1, a2):
-        ax.axhline(0, color=GREY, lw=0.6, zorder=0)
+    a1.axhline(0, color=GREY, lw=0.6, zorder=0)
+    a1.set_xlim(0, 1.06 * X.max())
+    a1.set_xlabel(r"${\rm Var}_w(\ln\theta_*)\ [10^{-5}]$")
     a1.set_ylabel(r"$\Delta\hat H_0$ [km s$^{-1}$ Mpc$^{-1}$]")
     a1.legend(loc="lower left", title=r"$\Delta\hat H_0=k\,{\rm Var}_w(\ln\theta_*)$",
               title_fontsize=6.8)
+
+    # (b) one stacked bar per run: geometric (solid) + acoustic scale (hatched)
+    pos, ticks, groups, p = [], [], [], 0.0
+    for n in keep:
+        rr = sorted([r for r in R if r["pname"] == n], key=lambda r: r["south"][r["inj"]])
+        if not rr:
+            continue
+        col, _ = SRC[n]
+        start = p
+        for r in rr:
+            geo, th = r["geo"], r["th"]
+            # stack when both parts have the same sign; otherwise both start at zero
+            th_bottom = geo if np.sign(geo) == np.sign(th) else 0.0
+            a2.bar(p, geo, width=0.72, color=col, ec=col, lw=0.6, zorder=2)
+            a2.bar(p, th, bottom=th_bottom, width=0.72, color="white", ec=col, lw=0.6,
+                   hatch="//////", zorder=2)
+            a2.plot(p, r["dp"][0], "_", color=INK, ms=9, mew=1.3, zorder=4)
+            pos.append(p)
+            v = r["south"][r["inj"]]
+            ticks.append(f"{v:g}" if n == "H0" else f"{v:.4f}")
+            p += 1.0
+        groups.append((n, 0.5 * (start + p - 1)))
+        p += 0.8                                             # gap between the two sources
+    a2.axhline(0, color=GREY, lw=0.6, zorder=1)
+    a2.set_xticks(pos)
+    a2.set_xticklabels(ticks, rotation=60, ha="right", rotation_mode="anchor", fontsize=6.5)
+    a2.tick_params(axis="x", which="both", top=False, length=0)
+    a2.set_xlim(pos[0] - 0.7, pos[-1] + 0.7)
+    lo = min(min(r["geo"] + min(r["th"], 0) for r in R if r["pname"] in keep),
+             min(r["dp"][0] for r in R if r["pname"] in keep))
+    a2.set_ylim(1.12 * lo, 0.1 * abs(lo))
+    for n, xc in groups:
+        a2.text(xc, 0.05 * abs(lo), f"{LAB[n]} injected", ha="center", va="bottom",
+                fontsize=7)
     a2.set_ylabel(r"contribution to $\Delta\hat H_0$ [km s$^{-1}$ Mpc$^{-1}$]")
-    a2.set_xlabel(r"${\rm Var}_w(\ln\theta_*)\ [10^{-5}]$")
-    h = [Patch(color=GEO_COL, label=r"geometric, $-(g_b\Delta\hat\omega_b+g_c\Delta\hat\omega_c)/g_H$"),
-         Patch(color=TH_COL, label=r"acoustic scale, $\Delta\ln\hat\theta_*/g_H$"),
-         Line2D([], [], marker="o", ls="-", color=GREY, ms=3.5, label=r"$H_0$ injected"),
-         Line2D([], [], marker="s", ls="--", color=GREY, ms=3.5, label=r"$\omega_c$ injected")]
-    a2.legend(handles=h, loc="lower left", fontsize=6.2)
-    a2.set_xlim(0, 1.06 * X.max())
+    h = [Patch(fc="0.55", ec="0.55", label="geometric"),
+         Patch(fc="white", ec="0.45", hatch="//////", label="acoustic scale"),
+         Line2D([], [], marker="_", ls="", color=INK, ms=9, mew=1.3,
+                label=r"measured $\Delta\hat H_0$")]
+    a2.legend(handles=h, loc="lower left", fontsize=6.4)
     panel_label(a1, "(a)", a.panel_labels); panel_label(a2, "(b)", a.panel_labels)
-    fig.tight_layout(h_pad=0.3)
+    fig.tight_layout(h_pad=0.6)
     if msg:
         report.add("fig6_H0_lntheta", "partial", msg, cmds)
     return save(fig, out, "fig6_H0_lntheta", a.formats)
@@ -897,29 +941,43 @@ def fig6(st, a, out, report):
 
 # ----------------------------------------------------------------------------- fig 7
 def fig7(st, a, out, report):
+    """
+    Power of Q1 / Q2 in the simulations and the CORRECTED prediction: noncentral chi^2
+    (lambda_1; lambda_2 and delta_nu from Fisher) evaluated at the SAME threshold as the
+    simulations, the empirical 95% quantile of each run's null ensemble:
+        Q1:  P[ chi2_nb(lambda_1) > q95_emp ]
+        Q2:  P[ chi2_nu(lambda_2) > q95_emp nu / (nu + delta_nu) ]
+    (the uncorrected one uses chi2.ppf(0.95) and overpredicts: the null with an estimated
+    covariance has heavier tails than chi^2)
+    """
     recs, missing, bad = st.runs()
     R, msg, cmds = _run_status(st, "fig7", recs, missing, bad, a.strict)
     R = list(R.values())
-    pred_src = a.fig7_pred
-    t = None
-    if pred_src in ("auto", "fisher"):
+    fis = {}
+    if a.fig7_pred in ("auto", "fisher"):
         try:
             t, lack = st.predscan()
             if lack:
                 msg = (msg + "; " if msg else "") + f"Fisher scan lacks {_short(lack)}"
                 cmds = cmds + [st.cmd_predscan()]
-            pred_src = "fisher"
+            for k, s in enumerate(t["souths"]):
+                fis[str(s)] = (float(t["lambda1"][k]), float(t["lambda2"][k]),
+                               float(t["dnu_trace"][k]))
         except Missing as e:
             if a.fig7_pred == "fisher":
                 raise
-            msg = (msg + "; " if msg else "") + f"{e} -> using the per-run noncentral prediction"
+            msg = (msg + "; " if msg else "") + (f"{e} -> Q1 prediction NOT corrected "
+                                                 f"(per-run chi2.ppf threshold)")
             cmds = cmds + e.cmds
-            pred_src = "sims"
-    fp, fl = {}, {}
-    if t is not None:
-        for k, s in enumerate(t["souths"]):
-            fp[str(s)] = (float(t["power_q1"][k]), float(t["power_q2_dnu"][k]))
-            fl[str(s)] = float(t["lambda1"][k])
+
+    def corrected(r):
+        if r["name"] in fis:
+            l1, l2, dnu = fis[r["name"]]
+            p1 = stats.ncx2.sf(r["q1_emp"], r["nb"], max(l1, 1e-12))
+            p2 = stats.ncx2.sf(r["q2_emp"] * r["nu"] / (r["nu"] + dnu), r["nu"], max(l2, 1e-12))
+            return float(p1), float(p2)
+        return r["p1_pred"], r["p2_semi"]                    # no Fisher scan for this run
+
     N = R[0]["N"]
     band = 2 * np.sqrt(ALPHA * (1 - ALPHA) / N)
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL_W, 4.3), sharex=True)
@@ -928,79 +986,43 @@ def fig7(st, a, out, report):
         ax.axhspan(ALPHA - band, ALPHA + band, color=GRID, lw=0, zorder=0)
         ax.axhline(ALPHA, color=GREY, lw=0.6, ls=":", zorder=0)
         ax.axvline(0, color=GRID, lw=0.7, zorder=0)
+    zs = {1: [], 2: []}
     for n in names:
         rr = sorted([r for r in R if r["pname"] == n], key=lambda r: r["x"])
         x = np.array([r["x"] for r in rr])
-        if pred_src == "fisher":
-            q1p = [fp.get(r["name"], (np.nan, np.nan))[0] for r in rr]
-            q2p = [fp.get(r["name"], (np.nan, np.nan))[1] for r in rr]
-        else:
-            q1p = [r["p1_pred"] for r in rr]
-            q2p = [r["p2_semi"] for r in rr]
-        # Q1 is first order: lambda_1 = b x^2 (b from the predicted lambda_1 of the runs)
-        # -> a smooth curve instead of segments between the few run positions
-        lam = None
-        if pred_src == "fisher":
-            lam = np.array([fl.get(r["name"], np.nan) for r in rr])
-        smooth = lam is not None and np.isfinite(lam).sum() >= 2
-        if smooth:
-            # lambda_1 = (sqrt(b) x - c)^2: the deficit eps offsets the minimum from x = 0.
-            # sqrt(lambda_1) is linear in x on each side -> fit sign(x - x0) sqrt(lambda_1)
-            ok = np.isfinite(lam)
-            xs_, ls_ = x[ok], np.sqrt(np.maximum(lam[ok], 0))
-            best = None
-            for x0 in np.linspace(-1, 1, 801):
-                yy = np.sign(xs_ - x0) * ls_
-                A_ = np.column_stack([xs_ - x0])
-                coef = np.linalg.lstsq(A_, yy, rcond=None)[0]
-                r2 = float(((A_ @ coef - yy) ** 2).sum())
-                if best is None or r2 < best[0]:
-                    best = (r2, x0, float(coef[0]))
-            _, x0, sb = best
-            q = stats.chi2.ppf(1 - ALPHA, R[0]["nb"])
-            lamf = lambda z: np.maximum((sb * (z - x0)) ** 2, 1e-12)
-            dev = np.nanmax(np.abs(stats.ncx2.sf(q, R[0]["nb"], lamf(x)) - np.array(q1p)))
-            smooth = dev < 0.02
-            if smooth:
-                xx = np.linspace(x.min(), x.max(), 300)
-                a1.plot(xx, stats.ncx2.sf(q, R[0]["nb"], lamf(xx)), "-", color=PCOL[n], lw=0.9,
-                        alpha=0.85, zorder=2)
-            print(f"[fig7] Q1 {n}: lambda_1 = ({sb:.3g} (x - {x0:+.3f}))^2 reproduces the per-run "
-                  f"Fisher power to {dev:.3f} -> {'smooth curve' if smooth else 'segments'}")
-        for ax, key, yp in ((a1, "p1", q1p), (a2, "p2", q2p)):
-            if not (ax is a1 and smooth):
-                ax.plot(x, yp, "-", color=PCOL[n], lw=0.9, alpha=0.85, zorder=2)
-            ax.errorbar(x, [r[key] for r in rr], yerr=[binom_err(r[key], r["N"]) for r in rr],
-                        fmt=PMRK[n], color=PCOL[n], ms=3.8, mec="white", mew=0.4, lw=0.8,
-                        capsize=0, zorder=3)
+        pred = np.array([corrected(r) for r in rr])
+        for q, ax, key in ((1, a1, "p1"), (2, a2, "p2")):
+            y = np.array([r[key] for r in rr])
+            e = np.array([binom_err(r[key], r["N"]) for r in rr])
+            ax.errorbar(x, y, yerr=e, fmt=PMRK[n], color=PCOL[n], ms=3.8, mec="white",
+                        mew=0.4, lw=0.8, capsize=0, zorder=3)
+            # behind the simulations and larger, so that both show where they agree
+            ax.plot(x, pred[:, q - 1], "x", color=PCOL[n], ms=7.0, mew=0.9, zorder=2)
+            m = (y > 0.02) & (y < 0.98) if q == 1 else np.ones_like(y, bool)
+            zs[q] += list(((y - pred[:, q - 1]) / e)[m])
     a1.set_ylim(-0.03, 1.03)
-    a1.set_ylabel(r"Q1 power (vs fiducial)")
-    a2.set_ylabel(r"Q2 power (vs best-fit $\Lambda$CDM)")
-    a2.set_xlabel(r"injected difference $(p_S-p_N)_i/\sigma_i$")
+    a1.set_ylabel("Q1 power")
+    a2.set_ylabel("Q2 power")
+    a2.set_xlabel("injected difference")
     hi = max(max(r["p2"] + binom_err(r["p2"], r["N"]) for r in R),
-             np.nanmax([fp.get(r["name"], (0, 0))[1] for r in R]) if fp else 0,
-             max(r["p2_semi"] for r in R))
+             max(corrected(r)[1] for r in R))
     a2.set_ylim(0.0, 1.12 * hi)
-    lab_pred = ("prediction (Fisher)" if pred_src == "fisher" else
-                r"prediction (noncentral $\chi^2$)")
-    h = [Line2D([], [], marker="o", ls="", color=GREY, ms=3.5, label="simulations"),
-         Line2D([], [], ls="-", color=GREY, label=lab_pred),
-         Patch(color=GRID, label=r"null: $0.05\pm2\sigma$")]
     a1.legend(handles=param_legend(names), loc="lower center", bbox_to_anchor=(0.5, 1.01),
               ncol=len(names), fontsize=6.6, columnspacing=0.8, handletextpad=0.2,
               title="parameter injected in the South", title_fontsize=6.6)
-    h[1] = Line2D([], [], ls="-", color=GREY, label=lab_pred + r", with $\delta\nu$")
-    a2.legend(handles=h, loc="upper left", fontsize=6.3)
+    h = [Line2D([], [], marker="o", ls="", color=GREY, ms=3.5, label="simulations"),
+         Line2D([], [], marker="x", ls="", color=GREY, ms=6.0, mew=0.9,
+                label="corrected predictions"),
+         Patch(color=GRID, label=r"$\pm2\sigma$")]
+    a2.legend(handles=h, loc="upper left", fontsize=6.4)
     panel_label(a1, "(a)", a.panel_labels); panel_label(a2, "(b)", a.panel_labels)
     fig.tight_layout(h_pad=0.3)
-    # the predictions use the chi^2 quantile, the simulations the empirical one
-    d1 = [r["p1"] - (fp.get(r["name"], (np.nan,))[0] if pred_src == "fisher" else r["p1_pred"])
-          for r in R if 0.05 < r["p1"] < 0.95]
-    d2 = [r["p2"] - (fp.get(r["name"], (0, np.nan))[1] if pred_src == "fisher" else r["p2_semi"])
-          for r in R]
-    print(f"[fig7] predictions from: {pred_src}. sims - prediction: Q1 (0.05<power<0.95) "
-          f"mean {np.nanmean(d1):+.3f}, Q2 mean {np.nanmean(d2):+.4f} "
-          f"(the sims use the empirical 95% null quantile, the prediction chi2.ppf)")
+    for q in (1, 2):
+        z = np.array(zs[q])
+        print(f"[fig7] Q{q}: (sims - corrected prediction)/binomial error: mean {z.mean():+.2f}, "
+              f"chi2 {np.sum(z ** 2):.1f}/{z.size}"
+              + (" (runs with 0.02 < power < 0.98)" if q == 1 else "")
+              + "; the runs share seeds, so these are not independent")
     if msg:
         report.add("fig7_detectability", "partial", msg, cmds)
     return save(fig, out, "fig7_detectability", a.formats)
@@ -1151,7 +1173,10 @@ def main(argv=None):
     p.add_argument("--fig1_offset", type=int, default=0)
     p.add_argument("--fig1_recompute", action="store_true")
     p.add_argument("--graticule", type=float, default=30.0, help="fig1 graticule (deg; 0 = none)")
-    p.add_argument("--no_region_labels", action="store_true")
+    p.add_argument("--region_labels", action="store_true", help="fig1: N/S on the map")
+    p.add_argument("--fig4_lim", type=float, default=2.5, help="fig4: |x|, |y| limit")
+    p.add_argument("--fig5_xlim", type=float, default=5.0, help="fig5: |x| limit")
+    p.add_argument("--fig5_ylim", type=float, default=2.0, help="fig5: |y| limit")
     p.add_argument("--fig7_pred", choices=["auto", "fisher", "sims"], default="auto")
     p.add_argument("--panel_labels", action="store_true")
     p.add_argument("--usetex", action="store_true")
