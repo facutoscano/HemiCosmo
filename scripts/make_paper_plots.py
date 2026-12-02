@@ -106,6 +106,7 @@ GEO_COL, TH_COL = "#7b4fa6", "#c9a227"      # fig 6: H0 source violet, omega_c m
 BAR_GEO, BAR_TH = "#9db4d8", "#e5a66d"      # fig 6b with --fig6_colors component
 INK, GREY, GRID, LIGHT = "#222222", "#6b6b6b", "#e6e6e6", "#b5b5b5"
 AUTO_MK, CROSS_MK = "^", "s"                # figs 4, 5: same parameter / cross response
+AUTO_MS, CROSS_MS = 5.0, 3.6
 REGION_COLORS = [BLUE, RED, "#00b894", "#f2a600", "#7b4fa6", "#ee7fac"]
 ALPHA = 0.05
 
@@ -777,7 +778,7 @@ def _grid_figure(R, xval, yval, xlim, ylim, xlabel, ylabel, legend_extra, fit_cu
             y = np.array([yval(r, ii, jj) for r in g])
             auto = (i == j)
             table[i, j] = fit_curve(ax, x, y, auto)
-            ax.plot(x, y, AUTO_MK if auto else CROSS_MK, color=RED if auto else BLUE, ms=3.6,
+            ax.plot(x, y, AUTO_MK if auto else CROSS_MK, color=RED if auto else BLUE, ms=AUTO_MS if auto else CROSS_MS,
                     mec="white", mew=0.4, zorder=3, clip_on=True)
             out_ = (np.abs(x) > xlim) | (np.abs(y) > ylim)
             clipped += [f"{r['name']}->{nj}" for r, o in zip(g, out_) if o]
