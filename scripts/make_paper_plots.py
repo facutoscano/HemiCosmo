@@ -27,13 +27,15 @@ Figures (English, no titles, all in <project>/paper_plots/):
   fig5_second_order      the same after removing the first order, with c x^2 + d x^3
                          (x +-5, y +-2, see --fig5_xlim/--fig5_ylim)
   fig6_H0_lntheta        (a) Delta H0 vs Var_w(ln theta_*), sources H0 (violet), omega_c (yellow)
-                         (b) one bar per run: geometric (solid) + acoustic scale (hatched)
+                         (b) one horizontal bar per run (H0, omega_b, omega_c): geometric (solid)
+                         + acoustic scale (hatched), measured value, % geometric
   fig7_detectability     (a) Q1 power, (b) Q2 power: simulations and corrected predictions
                          (noncentral chi^2 at the same empirical null threshold as the sims;
                          Q2 with delta_nu)
   fig8_fisher            (a) simulated vs predicted Delta H0, (b) second-order shift vs
                          Var_w: Fisher step, simulations, zero-noise fit
-  fig9_Alens             Delta H0 with A_L fixed and free (Fisher), vs Var_w
+  fig9_Alens             Delta H0 with A_L fixed and free (Fisher), vs Var_w: H0 runs, with
+                         an inset for the omega_c runs (own k)
 
 Inputs:
   fig1     healpy + CAMB + NaMaster (computes one realization; the result is cached in
@@ -100,7 +102,8 @@ PCOL = {"H0": "#257de0", "omch2": "#f47230", "ombh2": "#00b894", "ns": "#f2a600"
 PMRK = {"H0": "o", "omch2": "s", "ombh2": "^", "ns": "D", "As_tau": "v"}
 BLUE, RED = "#1d6fb8", "#c1121f"            # shared / cross (blue), independent / auto (red)
 H0_COL, OMC_COL = "#257de0", "#f47230"      # fig 6a
-GEO_COL, TH_COL = "#7b4fa6", "#c9a227"      # fig 6b: violet, muted yellow
+GEO_COL, TH_COL = "#7b4fa6", "#c9a227"      # fig 6: H0 source violet, omega_c muted yellow
+BAR_GEO, BAR_TH = "#9db4d8", "#e5a66d"      # fig 6b with --fig6_colors component
 INK, GREY, GRID, LIGHT = "#222222", "#6b6b6b", "#e6e6e6", "#b5b5b5"
 AUTO_MK, CROSS_MK = "^", "s"                # figs 4, 5: same parameter / cross response
 REGION_COLORS = [BLUE, RED, "#00b894", "#f2a600", "#7b4fa6", "#ee7fac"]
@@ -864,9 +867,10 @@ def fig6(st, a, out, report):
     R, msg, cmds = _run_status(st, "fig6", recs, missing, bad, a.strict, need=set(keep))
     R = list(R.values())
     SRC = {"H0": (GEO_COL, "o"), "omch2": (TH_COL, "s")}      # violet, muted yellow
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL_W, 4.6),
-                                 gridspec_kw=dict(height_ratios=[1, 1.08]))
-    X = np.array([r["var_w"] for r in R]) * 1e5
+    TXT = {"H0": GEO_COL, "ombh2": "#6b6b6b", "omch2": "#9a7a10"}  # row labels (readable)
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL_W, 6.0),
+                                 gridspec_kw=dict(height_ratios=[1, 1.75]))
+    X = np.array([r["var_w"] for r in R if r["pname"] in keep]) * 1e5
     xx = np.linspace(0, 1.06 * X.max(), 50)
     # (a) Delta H0 vs Var_w, one slope per source
     for n in keep:
@@ -893,44 +897,50 @@ def fig6(st, a, out, report):
     a1.legend(loc="lower left", title=r"$\Delta\hat H_0=k\,{\rm Var}_w(\ln\theta_*)$",
               title_fontsize=6.8)
 
-    # (b) one stacked bar per run: geometric (solid) + acoustic scale (hatched)
-    pos, ticks, groups, p = [], [], [], 0.0
-    for n in keep:
-        rr = sorted([r for r in R if r["pname"] == n], key=lambda r: r["south"][r["inj"]])
-        if not rr:
-            continue
-        col, _ = SRC[n]
-        start = p
-        for r in rr:
-            geo, th = r["geo"], r["th"]
-            # stack when both parts have the same sign; otherwise both start at zero
-            th_bottom = geo if np.sign(geo) == np.sign(th) else 0.0
-            a2.bar(p, geo, width=0.72, color=col, ec=col, lw=0.6, zorder=2)
-            a2.bar(p, th, bottom=th_bottom, width=0.72, color="white", ec=col, lw=0.6,
-                   hatch="//////", zorder=2)
-            a2.plot(p, r["dp"][0], "_", color=INK, ms=9, mew=1.3, zorder=4)
-            pos.append(p)
-            v = r["south"][r["inj"]]
-            ticks.append(f"{v:g}" if n == "H0" else f"{v:.4f}")
-            p += 1.0
-        groups.append((n, 0.5 * (start + p - 1)))
-        p += 0.8                                             # gap between the two sources
-    a2.axhline(0, color=GREY, lw=0.6, zorder=1)
-    a2.set_xticks(pos)
-    a2.set_xticklabels(ticks, rotation=60, ha="right", rotation_mode="anchor", fontsize=6.5)
-    a2.tick_params(axis="x", which="both", top=False, length=0)
-    a2.set_xlim(pos[0] - 0.7, pos[-1] + 0.7)
-    lo = min(min(r["geo"] + min(r["th"], 0) for r in R if r["pname"] in keep),
-             min(r["dp"][0] for r in R if r["pname"] in keep))
-    a2.set_ylim(1.12 * lo, 0.1 * abs(lo))
-    for n, xc in groups:
-        a2.text(xc, 0.05 * abs(lo), f"{LAB[n]} injected", ha="center", va="bottom",
-                fontsize=7)
-    a2.set_ylabel(r"contribution to $\Delta\hat H_0$ [km s$^{-1}$ Mpc$^{-1}$]")
-    h = [Patch(fc="0.55", ec="0.55", label="geometric"),
-         Patch(fc="white", ec="0.45", hatch="//////", label="acoustic scale"),
-         Line2D([], [], marker="_", ls="", color=INK, ms=9, mew=1.3,
-                label=r"measured $\Delta\hat H_0$")]
+    # (b) one horizontal bar per run: geometric + acoustic scale, measured value, % geo
+    rows = []                                       # all valid runs, omega_b included
+    for n in ("H0", "ombh2", "omch2"):
+        rows += sorted([r for r in recs.values() if r["pname"] == n],
+                       key=lambda r: r["south"][r["inj"]])
+    lo = min(min(r["geo"] + min(r["th"], 0.0), r["dp"][0]) for r in rows)
+    span = abs(lo)
+    for yi, r in enumerate(rows):
+        n = r["pname"]
+        geo, th, dh = r["geo"], r["th"], r["dp"][0]
+        if a.fig6_colors == "component":            # colors by component (blue / orange)
+            kg = dict(color=BAR_GEO, ec=BAR_GEO)
+            kt = dict(color=BAR_TH, ec=BAR_TH)
+        else:                                       # colors by source, acoustic hatched
+            col = SRC[n][0] if n in SRC else "0.6"
+            kg = dict(color=col, ec=col)
+            kt = dict(color="white", ec=col, hatch="//////")
+        # stack when both parts have the same sign; otherwise both start at zero
+        left = geo if np.sign(geo) == np.sign(th) else 0.0
+        a2.barh(yi, geo, height=0.62, lw=0.6, zorder=2, **kg)
+        a2.barh(yi, th, left=left, height=0.62, lw=0.6, zorder=2, **kt)
+        a2.plot(dh, yi, "|", color=INK, ms=8.5, mew=1.6, zorder=4)
+        if abs(dh) > a.fig6_min_label and np.sign(geo) == np.sign(dh):
+            tip = min(dh, geo + min(th, 0.0))
+            a2.text(tip - 0.025 * span, yi, f"{100 * geo / dh:.0f}% geo", ha="right",
+                    va="center", fontsize=6, color=GREY)
+    a2.axvline(0, color=INK, lw=0.6, zorder=1)
+    a2.set_yticks(range(len(rows)))
+    labs = a2.set_yticklabels([rf"${SYM[r['pname']]}={FMT[r['pname']].format(r['south'][r['inj']])}$"
+                               for r in rows], fontsize=6.5)
+    for t_, r in zip(labs, rows):
+        t_.set_color(TXT.get(r["pname"], INK))
+    a2.tick_params(axis="y", which="both", length=0, right=False)
+    a2.set_ylim(len(rows) - 0.4, -0.6)                  # first run on top
+    a2.set_xlim(lo - 0.32 * span, 0.06 * span)
+    a2.grid(axis="x", color=GRID, lw=0.6, zorder=0)
+    a2.set_xlabel(r"contribution to $\Delta\hat H_0$ [km s$^{-1}$ Mpc$^{-1}$]")
+    if a.fig6_colors == "component":
+        h = [Patch(color=BAR_GEO, label="geometric"), Patch(color=BAR_TH, label="acoustic scale")]
+    else:
+        h = [Patch(fc="0.55", ec="0.55", label="geometric"),
+             Patch(fc="white", ec="0.45", hatch="//////", label="acoustic scale")]
+    h.append(Line2D([], [], marker="|", ls="", color=INK, ms=8.5, mew=1.6,
+                    label=r"measured $\Delta\hat H_0$"))
     a2.legend(handles=h, loc="lower left", fontsize=6.4)
     panel_label(a1, "(a)", a.panel_labels); panel_label(a2, "(b)", a.panel_labels)
     fig.tight_layout(h_pad=0.6)
@@ -1097,37 +1107,68 @@ def fig8(st, a, out, report):
 
 # ----------------------------------------------------------------------------- fig 9
 def fig9(st, a, out, report):
+    """
+    Delta H0 with A_L fixed and free (Fisher), main panel for the H0 runs, inset for the
+    omega_c runs, each with its own slope k (they differ: one slope would mix them)
+    """
     t, lack = st.predscan()
     name = "Alens"
     if f"ext_{name}_dp" not in t:
         raise Missing(f"the prediction scan has no {name} extension "
                       f"([prediction] extra_params = {st.extra})", [st.cmd_predscan()])
-    m = t["var_w"] > 0
-    vw = t["var_w"][m] * 1e5
-    fixed = t["dp_onestep"][m, 0]
-    free = t[f"ext_{name}_dp"][m, 0]
-    dAL = t[f"ext_{name}_dp"][m, -1]
-    kf, kl = slope0(vw, fixed), slope0(vw, free)
-    absorbed = 1.0 - kl / kf
-    fig, ax = plt.subplots(figsize=(COL_W, 2.4))
-    xx = np.linspace(0, 1.06 * vw.max(), 50)
-    ax.axhline(0, color=GREY, lw=0.6, zorder=0)
-    ax.plot(xx, kf * xx, "-", color=BLUE, lw=0.8, alpha=0.8, zorder=1)
-    ax.plot(xx, kl * xx, "--", color=RED, lw=0.8, alpha=0.8, zorder=1)
-    ax.plot(vw, fixed, "o", color=BLUE, ms=4, mec="white", mew=0.4, zorder=3,
-            label=rf"$A_L=1$ fixed: $k={kf * 1e5 / 1e4:+.2f}\times10^4$")
-    ax.plot(vw, free, "s", mfc="none", mec=RED, ms=4.2, mew=0.9, zorder=3,
-            label=rf"$A_L$ free: $k={kl * 1e5 / 1e4:+.2f}\times10^4$")
-    ax.set_xlim(0, 1.06 * vw.max())
+    inj = np.array([str(x) for x in t["injected"]])
+
+    def series(src):
+        m = (inj == src) & (t["var_w"] > 0)
+        return (t["var_w"][m] * 1e5, t["dp_onestep"][m, 0], t[f"ext_{name}_dp"][m, 0],
+                t[f"ext_{name}_dp"][m, -1])
+
+    def draw(ax, src, ms, lw, leg):
+        vw, fixed, free, dAL = series(src)
+        if vw.size < 2:
+            return None
+        kf, kl = slope0(vw, fixed), slope0(vw, free)
+        xx = np.linspace(0, 1.06 * vw.max(), 50)
+        ax.axhline(0, color=GREY, lw=0.6, zorder=0)
+        ax.plot(xx, kf * xx, "-", color=BLUE, lw=lw, alpha=0.8, zorder=1)
+        ax.plot(xx, kl * xx, "--", color=RED, lw=lw, alpha=0.8, zorder=1)
+        ax.plot(vw, fixed, "o", color=BLUE, ms=ms, mec="white", mew=0.4, zorder=3,
+                label=rf"$A_L=1$ fixed: $k={kf * 1e5 / 1e4:+.2f}\times10^4$")
+        ax.plot(vw, free, "s", mfc="none", mec=RED, ms=ms * 1.05, mew=0.9, zorder=3,
+                label=rf"$A_L$ free: $k={kl * 1e5 / 1e4:+.2f}\times10^4$")
+        ax.set_xlim(0, 1.06 * vw.max())
+        print(f"[fig9] {src}: k(A_L fixed) = {kf * 1e5:+.4g}, k(A_L free) = {kl * 1e5:+.4g}, "
+              f"absorbed {100 * (1 - kl / kf):.1f}%; Delta A_L / Var_w = "
+              f"{slope0(vw, dAL) * 1e5:+.4g} (Delta A_L = {dAL.min():+.4f} .. {dAL.max():+.4f})")
+        return kf, kl
+
+    fig, ax = plt.subplots(figsize=(COL_W, 2.6))
+    if draw(ax, "H0", 4, 0.8, True) is None:
+        raise Missing("the Fisher scan has fewer than two H0 runs with Var_w > 0",
+                      [st.cmd_predscan()])
     ax.set_xlabel(r"${\rm Var}_w(\ln\theta_*)\ [10^{-5}]$")
     ax.set_ylabel(r"$\Delta\hat H_0$ [km s$^{-1}$ Mpc$^{-1}$]")
-    ax.legend(loc="lower left", title=f"Fisher prediction ({100 * absorbed:.0f}% absorbed by $A_L$)",
-              title_fontsize=6.6, fontsize=6.6)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, title="Fisher prediction",
+              title_fontsize=6.6, fontsize=6.3, columnspacing=1.0)
+    ins = ax.inset_axes([0.095, 0.085, 0.35, 0.38])
+    if draw(ins, "omch2", 2.8, 0.7, False) is not None:
+        ins.tick_params(labelsize=5.5, length=2, pad=1.5)
+        ins.text(0.96, 0.62, r"$\omega_c$ injected", transform=ins.transAxes, ha="right",
+                 va="center", fontsize=6)
+        vw, fixed, free, _ = series("omch2")
+        kf, kl = slope0(vw, fixed), slope0(vw, free)
+        ins.text(0.04, 0.05, rf"$k={kf * 1e5 / 1e4:+.2f}\times10^4$", color=BLUE,
+                 transform=ins.transAxes, fontsize=5.5, va="bottom")
+        ins.text(0.04, 0.19, rf"$k={kl * 1e5 / 1e4:+.2f}\times10^4$", color=RED,
+                 transform=ins.transAxes, fontsize=5.5, va="bottom")
+        ins.set_facecolor("white")
+    else:
+        ins.remove()
+        report.add("fig9_Alens", "partial", "no omega_c runs in the Fisher scan: no inset",
+                   [st.cmd_predscan()])
+    ax.text(0.97, 0.96, r"$H_0$ injected", transform=ax.transAxes, ha="right", va="top",
+            fontsize=7)
     fig.tight_layout()
-    kA = slope0(vw, dAL)
-    print(f"[fig9] k(A_L fixed) = {kf * 1e5:+.4g}, k(A_L free) = {kl * 1e5:+.4g}, "
-          f"absorbed {100 * absorbed:.1f}%; Delta A_L / Var_w = {kA * 1e5:+.4g} "
-          f"(Delta A_L = {dAL.max():+.4f} at the largest Var_w)")
     if lack:
         report.add("fig9_Alens", "partial", f"Fisher scan lacks {_short(lack)}",
                    [st.cmd_predscan()])
@@ -1174,6 +1215,10 @@ def main(argv=None):
     p.add_argument("--fig1_recompute", action="store_true")
     p.add_argument("--graticule", type=float, default=30.0, help="fig1 graticule (deg; 0 = none)")
     p.add_argument("--region_labels", action="store_true", help="fig1: N/S on the map")
+    p.add_argument("--fig6_colors", choices=["source", "component"], default="source",
+                   help="fig6b: color by source (acoustic hatched) or by component")
+    p.add_argument("--fig6_min_label", type=float, default=0.09,
+                   help="fig6b: write '%% geo' only when |Delta H0| exceeds this [km/s/Mpc]")
     p.add_argument("--fig4_lim", type=float, default=2.5, help="fig4: |x|, |y| limit")
     p.add_argument("--fig5_xlim", type=float, default=5.0, help="fig5: |x| limit")
     p.add_argument("--fig5_ylim", type=float, default=2.0, help="fig5: |y| limit")
